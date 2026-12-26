@@ -1,6 +1,6 @@
 Section : BaseModule {
     classvar <registry;
-    var <sequences, <playing;
+    var <sequences;
 
     *initClass {
         registry = Dictionary.new;
@@ -47,8 +47,9 @@ Section : BaseModule {
     }
 
     initSection { |inSequences|
+        var previous = this.class.named(this.name);
+        if (previous.notNil) { previous.free };
         sequences = List.new;
-        playing = false;
         this.addAll(inSequences);
         registry.put(this.name.asString, this);
         ^this;
@@ -76,7 +77,7 @@ Section : BaseModule {
 
     addAll { |items|
         if (items.isNil) { ^this };
-        if (items.isKindOf(SequenceableCollection).not) {
+        if (items.isKindOf(String) or: { items.isKindOf(SequenceableCollection).not }) {
             this.add(items);
             ^this;
         };
@@ -85,14 +86,22 @@ Section : BaseModule {
     }
 
     remove { |sequenceOrName|
-        var seq = this.resolveSequence(sequenceOrName);
+        var seq = sequences.detect { |member|
+            if (sequenceOrName.isKindOf(Sequence)) {
+                member === sequenceOrName
+            } {
+                member.name == sequenceOrName.asString
+            };
+        };
         if (seq.notNil) {
-            sequences.removeAllSuchThat({ |s| s === seq });
+            if (seq.owner === this) { seq.stop };
+            sequences.remove(seq);
         };
         ^this;
     }
 
     clear {
+        this.stop;
         sequences.clear;
         ^this;
     }
@@ -106,35 +115,45 @@ Section : BaseModule {
             ("[Section] No sequences in `" ++ this.name ++ "`.").warn;
             ^this;
         };
-        Sequence.ensureClock;
-        playing = true;
-        sequences.do { |seq|
-            if (seq.notNil) { seq.play(overrides, quant) };
-        };
-        state = \playing;
+        Sequence.startTogether(sequences, overrides, quant, this);
         ^this;
     }
 
     stop {
-        playing = false;
         sequences.do { |seq|
-            if (seq.notNil) { seq.stop };
+            if (seq.owner === this) { seq.stop };
         };
-        state = \stopped;
         ^this;
     }
 
+    playing {
+        ^sequences.any { |seq| (seq.owner === this) and: { seq.playing } };
+    }
+
+    state { ^if (this.playing) { \playing } { \stopped } }
+    status { ^this.state }
+
     seek { |beatOrStep = 0|
-        sequences.do { |seq|
-            if (seq.notNil) { seq.seek(beatOrStep) };
-        };
+        sequences.do { |seq| seq.seek(beatOrStep) };
         position = beatOrStep;
+        ^this;
+    }
+
+    seekBeat { |beat = 0|
+        sequences.do { |seq| seq.seekBeat(beat) };
+        position = beat;
+        ^this;
+    }
+
+    seekStep { |step = 0|
+        sequences.do { |seq| seq.seekStep(step) };
+        position = step;
         ^this;
     }
 
     free {
         this.stop;
-        registry.removeAt(this.name.asString);
+        if (this.class.named(this.name) === this) { registry.removeAt(this.name.asString) };
         ^this;
     }
 }

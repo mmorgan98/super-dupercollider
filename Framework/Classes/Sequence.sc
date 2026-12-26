@@ -1,6 +1,7 @@
 Sequence : BaseModule {
     classvar <registry, <bpm, <clock, <patterns, <patternStepBeats;
     var <sound, <steps, <stepBeats, <baseParams, <loop, <cursor, <player, <playing;
+    var <owner, runToken, voiceGroup;
 
     *initClass {
         registry = Dictionary.new;
@@ -8,6 +9,8 @@ Sequence : BaseModule {
         clock = nil;
         patterns = Dictionary.new;
         patternStepBeats = Dictionary.new;
+        CmdPeriod.add({ this.stopAll });
+        ServerQuit.add({ |server| if (server === Server.default) { this.stopAll } });
     }
 
     *ensureClock {
@@ -28,6 +31,7 @@ Sequence : BaseModule {
     }
 
     *stopClock {
+        this.stopAll;
         if (clock.notNil) { clock.clear };
         ^clock;
     }
@@ -58,6 +62,40 @@ Sequence : BaseModule {
     *stopAll {
         registry.values.do { |seq| seq.stop };
         ^this;
+    }
+
+    *startTogether { |tracks, overrides, quant = 1, owner|
+        var useClock = this.ensureClock;
+        var runs = List.new;
+        var sounds = IdentitySet.new;
+        var remaining, failed = false, start;
+
+        tracks.do { |seq|
+            var token = seq.prepareRun(owner);
+            if (token.notNil) {
+                runs.add([seq, token]);
+                if (seq.sound.isKindOf(Sound)) { sounds.add(seq.sound) };
+            };
+        };
+        start = {
+            var referenceBeat = useClock.elapsedBeats.max(useClock.beats);
+            var beat = (quant ? 0).asQuant.nextTimeOnGrid(useClock, referenceBeat);
+            runs.do { |run|
+                if (failed) { run[0].cancelRun(run[1]) } {
+                    run[0].queueRun(run[1], useClock, beat, overrides)
+                };
+            };
+        };
+        remaining = sounds.size;
+        if (remaining == 0) { start.value } {
+            sounds.do { |instrument|
+                instrument.prepare({ |ready|
+                    failed = failed or: { ready.not };
+                    remaining = remaining - 1;
+                    if (remaining == 0) { start.value };
+                });
+            };
+        };
     }
 
     *allNames {
@@ -105,11 +143,14 @@ Sequence : BaseModule {
     }
 
     initSequence { |inSound, inSteps, inStepBeats, inBaseParams, inLoop|
+        var previous;
         if (inSound.isNil or: { inSound.respondsTo(\play).not }) {
             ("[Sequence] Invalid sound for `" ++ this.name ++ "`.").warn;
-            ^this;
+            ^nil;
         };
 
+        previous = this.class.named(this.name);
+        if (previous.notNil) { previous.free };
         sound = inSound;
         steps = (inSteps ? [1, 0, 0, 0]).copy;
         stepBeats = inStepBeats.max(0.001);
@@ -133,50 +174,101 @@ Sequence : BaseModule {
     }
 
     play { |overrides = nil, quant = 1|
-        var useClock = this.class.ensureClock;
-        var count = steps.size.max(1);
-
-        this.stop;
-        playing = true;
-        player = Task({
-            var idx = cursor.clip(0, count - 1);
-            var running = true;
-
-            while { running and: { playing } } {
-                var step = steps.wrapAt(idx);
-                var event = this.eventForStep(step);
-                var params = baseParams.copy;
-
-                if (overrides.notNil and: { overrides.isKindOf(Dictionary) }) {
-                    params.putAll(overrides);
-                };
-                if (event.notNil) {
-                    params.putAll(event);
-                    sound.play(params);
-                };
-
-                idx = idx + 1;
-                if (idx >= count) {
-                    if (loop) { idx = 0 } { running = false };
-                };
-                cursor = idx;
-                stepBeats.wait;
-            };
-
-            playing = false;
-            player = nil;
-        }).play(useClock, quant: quant);
-        state = \playing;
+        this.class.startTogether([this], overrides, quant);
         ^this;
     }
 
+    prepareRun { |inOwner|
+        this.stop;
+        if (steps.isEmpty) { ^nil };
+        if (sound.isKindOf(Sound) and: { Server.default.serverRunning.not }) {
+            "[Sequence] Server is not running. Boot with s.boot.".warn;
+            ^nil;
+        };
+        cursor = cursor.clip(0, steps.size - 1);
+        owner = inOwner;
+        runToken = Object.new;
+        playing = true;
+        state = \playing;
+        ^runToken;
+    }
+
+    cancelRun { |token|
+        if (runToken === token) { this.stop };
+    }
+
+    queueRun { |token, useClock, beat, overrides|
+        var sharedParams = baseParams.copy;
+        if (runToken !== token) { ^this };
+        if (overrides.isKindOf(Dictionary)) { sharedParams.putAll(overrides) };
+        player = Routine({
+            while { (runToken === token) and: { cursor < steps.size } } {
+                var step = steps[cursor];
+                var event = this.eventForStep(step);
+
+                position = cursor;
+                if (event.notNil) {
+                    this.playStep(step, event, sharedParams);
+                };
+
+                cursor = cursor + 1;
+                if (loop and: { cursor >= steps.size }) {
+                    cursor = 0;
+                };
+                stepBeats.wait;
+            };
+
+            if (runToken === token) {
+                playing = false;
+                state = \stopped;
+                player = nil;
+                cursor = 0;
+            };
+        });
+        useClock.schedAbs(beat, player);
+        ^this;
+    }
+
+    playStep { |step, event, sharedParams|
+        var params = sharedParams.copy;
+        var isInstrument = sound.isKindOf(Sound);
+        var amp;
+        if (step.isNumber) {
+            amp = params[\amp] ?? { if (isInstrument) { sound.defaultAmplitude } };
+            params[\amp] = (amp ? 1) * step;
+        } {
+            params.putAll(event);
+        };
+        if (isInstrument) {
+            if (voiceGroup.isNil or: { voiceGroup.isPlaying.not }) {
+                voiceGroup = Group.head(Server.default.defaultGroup).register(true);
+            };
+            sound.play(params, voiceGroup, voiceGroup.server.latency);
+        } {
+            sound.play(params);
+        };
+    }
+
     stop {
+        var group = voiceGroup;
+        runToken = nil;
+        owner = nil;
         playing = false;
         if (player.notNil) {
             player.stop;
             player = nil;
         };
-        if (sound.notNil and: { sound.respondsTo(\stop) }) {
+        voiceGroup = nil;
+        if (group.notNil and: { group.isPlaying } and: { group.server.serverRunning }) {
+            var delay = group.server.latency + (Main.elapsedTime - thisThread.seconds).max(0);
+            // Mute immediately and let already timestamped hits reach the group before freeing it.
+            group.run(false);
+            SystemClock.sched(delay, {
+                if (group.isPlaying and: { group.server.serverRunning }) { group.free };
+                nil;
+            });
+        };
+        if (sound.notNil and: { sound.isKindOf(Sound).not } and: { sound.respondsTo(\stop) }) {
             sound.stop;
         };
         state = \stopped;
@@ -184,12 +276,18 @@ Sequence : BaseModule {
     }
 
     seek { |beatOrStep = 0|
-        var stepIndex = if (beatOrStep.isNumber and: { beatOrStep.frac == 0 }) {
-            beatOrStep.asInteger;
-        } {
-            (beatOrStep / stepBeats).floor.asInteger;
+        if (beatOrStep.isNumber and: { beatOrStep.frac == 0 }) {
+            ^this.seekStep(beatOrStep)
         };
-        cursor = stepIndex.clip(0, steps.size.max(1) - 1);
+        ^this.seekBeat(beatOrStep);
+    }
+
+    seekBeat { |beat = 0|
+        ^this.seekStep((beat / stepBeats).floor);
+    }
+
+    seekStep { |step = 0|
+        cursor = step.asInteger.clip(0, steps.size.max(1) - 1);
         position = cursor;
         ^this;
     }
@@ -212,7 +310,7 @@ Sequence : BaseModule {
 
     free {
         this.stop;
-        registry.removeAt(this.name.asString);
+        if (this.class.named(this.name) === this) { registry.removeAt(this.name.asString) };
         ^this;
     }
 }
