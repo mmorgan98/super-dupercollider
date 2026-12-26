@@ -22,7 +22,7 @@ Evaluate `~verse.stop;` to stop both layers. Use `Sequence.patternNames` to brow
 
 ## MIDI control
 
-The [MiniLab 3 setup guide](Controllers/README.md) includes two ready-to-use SuperCollider mappings for drums, sequences, and sections. It also lists the matching MIDI Control Center assignments and shows how to map your own sounds.
+The [MiniLab 3 setup guide](Controllers/README.md) covers the mapping window, MIDI learn, and two built-in pad presets. Use the window to audition sounds, launch sequences and sections, and save your own mappings.
 
 ## Playback
 

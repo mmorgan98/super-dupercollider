@@ -2,6 +2,18 @@
 
 The two SuperCollider presets share one User Program on the MiniLab 3. Configure it once, then switch mappings from SuperCollider.
 
+## Mapping window
+
+After following the controller setup below, evaluate `Framework/Base.scd`, boot the server with `s.boot;`, and evaluate [MiniLab3.scd](MiniLab3.scd) followed by [MiniLab3UI.scd](MiniLab3UI.scd).
+
+- **Connect** detects the USB MIDI port. Use **Scan** and pick an input if needed. The onscreen pads and sliders also work without an attached controller once the audio server is ready.
+- **Load factory preset** loads Performance or Sequencer. Switch banks in the window or with **Shift + Pad 2** on the MiniLab.
+- To remap a pad, choose **Select on click**, click a pad, then choose a sound, sequence, or section. Use **Test pad** to audition the assignment. To change the MIDI note, choose **Learn MIDI note** and strike the physical pad.
+- Choose a knob's function from its menu. Click its **CC** button to select a specific sequence or sound in the target menu. For example, assign Step rate to your bass sequence, or Tone cutoff to a sound that exposes a cutoff control. Choose **Learn** and turn the physical knob to bind its CC. Learning a note or CC already assigned in the window swaps the two assignments.
+- **Save map** stores the pad and knob assignments in a file. **Open map** restores them. Load your custom sounds and sequences before opening the map so those named targets are available.
+
+The window listens on channels 10 for pads and 1 for knobs and keys. Use absolute CC mode for the knobs. Closing the window leaves the current mapping active.
+
 ## Set up the controller
 
 1. Connect the MiniLab 3 by USB and open Arturia MIDI Control Center. Choose a User memory and enable it in Device Settings if needed.

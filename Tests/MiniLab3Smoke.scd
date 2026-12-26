@@ -34,6 +34,12 @@ try {
     check.value(controller[\tone].defaults[\freq] == 55, "Frequency CC failed");
     check.value(controller[\tone].defaults[\cutoff] == 9000, "Cutoff CC failed");
     check.value(controller[\tone].defaults[\amp] == 0, "Level CC failed");
+    controller.setControlLayout([31, 32], [1, 3], [controller[\tracks][0].name, ~bass[\mono].name]);
+    controller.control(31, 0);
+    controller.control(32, 0);
+    check.value(controller[\tracks][0].stepBeats == (initialStepBeats * 2),
+        "Scoped rate did not use the sequence's original step size");
+    check.value(~bass[\mono].defaults[\cutoff] == 250, "Scoped cutoff did not update the selected sound");
     controller.disconnect;
     "MiniLab 3 mapping smoke tests passed".postln;
     0.exit;
