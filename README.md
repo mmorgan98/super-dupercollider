@@ -20,6 +20,10 @@ Sequence.setBpm(120);
 
 Evaluate `~verse.stop;` to stop both layers. Use `Sequence.patternNames` to browse available patterns. You can also play an instrument directly with `~bass[\mono].play((cutoff: 800));`.
 
+## MIDI control
+
+The [MiniLab 3 setup guide](Controllers/README.md) includes two ready-to-use SuperCollider mappings for drums, sequences, and sections. It also lists the matching MIDI Control Center assignments and shows how to map your own sounds.
+
 ## Playback
 
 - Sections prepare their instruments before choosing a shared start beat. `quant: 4` starts on a four-beat grid and `quant: 0` starts as soon as the instruments are ready.
